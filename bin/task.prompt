@@ -1,0 +1,63 @@
+# Task Management Script
+
+## Goal
+Create a bash script, `task.sh`, that handles managing current and upcoming task information, pulling together workspace, JIRA ticket(s), Bug ticket(s), Gitlab MRs, and notes. It is designed to help keep in progress tasks from going stale and allow making notes for upcoming tasks.
+
+## File Format
+Each task consists of a markdown file with the following template
+
+```
+# Task <name>
+
+## Metadata
+Created: YYYY-MM-DD\
+Started: YYYY-MM-DD\
+Completed: YYYY-MM-DD\
+
+JIRA: [PROJ-XXX](https://jirasw.nvidia.com/browse/PROJ-XXX)\
+NVBug: [XXXXXX](https://nvbugs/XXXXXX)\
+
+MR: [REPO-XXX](https://gitlab-master.nvidia/GROUP/REPO/-/merge_requests/XXX)\
+
+Workspace: [<name>](~/workspaces/<name>)\
+
+## Notes
+- 
+```
+
+## Directory structure
+The task files should be stored under `~/tasks/{queued,started,completed}`, where the final directory name is the current state of the task.
+
+## Command
+If the `<name>` is left off any command the script will prompt the user. For the add command it will prompt the user for the name in an input prompt. For all other command it will prompt the user to select an item from a list using `gum`.
+
+### Add
+The command `task.sh add <name>` should create a new task file as `~/tasks/queued/<name>.md`.
+
+Created data should be set to the current date and the Started and Completed dates should be blank.
+
+The script should prompt the user for the JIRA tickets and NVBug number.
+
+The Workspace reference will be empty until the task has been started
+
+### Start
+The command `task.sh start <name>` should move the task file into the `~/tasks/started/` directory.
+
+The task name will be used to create the workspace using `workspace.sh new <name>`
+
+After the task has been moved, create a symbolic link from
+`~/tasks/started/<name>.md` to `~/workspaces/<name>/task.md`.
+
+### Complete
+The command `task.sh complete <name>` will ensure all referenced resources have been marked as completed and then move the task file into the `~/tasks/completed/` directory. Finally it will prompt the user (using `gum`) if they want to delete the workspace. If yes, then run `workspace.sh cleanup <name>`.
+
+To ensure referenced resources have been marked as completed:
+- For JIRA tickets should be in the "Done" state
+- For NVBugs the tickets should be closed
+- For each git worktree or repo in the workspace there should be an MR listed
+- For each git worktree or repo in the workspace the git repo should not be dirty
+- For MRs the MR should be merged
+
+Reference checks should use `jira`, `nvbugs-cli`, and `glab`. Before querying
+any referenced resource, the script should verify the matching CLI is
+authenticated and prompt the user to authenticate if it is not.
