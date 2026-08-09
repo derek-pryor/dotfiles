@@ -1,0 +1,40 @@
+# Workspace Management Script
+
+## Goal
+Create a bash script, `workspace.sh`, that handles creating workspaces that consist of a directory with one or more git worktrees, a vim instances, and a shared bash history.
+
+## Commands
+The script should have the following commands
+
+### New
+The command `workspace.sh new <name>` should create a new workspace, consisting of the following steps.
+
+This command should be able to be executed within a running tmux session as well as when not in a tmux session.
+
+1. Prompt the user for which repository in `~/repos/` should have a git worktree created in the workspace directory
+  - Filter the list of repositories to only those that have a `.git/` directory, which will ignore any existing git worktrees
+  - Use `gum` to prompt the user for which repositories to use
+2. Create the directory `~/workspaces/<name>/`
+3. For each repository selected:
+   - Go into the directory in `~/repos/` and run `git pull` to update the working tree
+   - Go into the directory in `~/repos/` and run `git worktree add -b <name> ~/workspaces/<name>/<repo>`
+4. Create a new tmux session with a root in the new workspace directory (`~/workspaces/<name>/`)
+   - Window 0, named "editor", being a vim editor started with `-S Session.vim` and having the vim command `:Obsession` executed
+   - Window 1, named "agent", being a bash prompt
+5. Attach to / switch to the new session
+
+### Switch
+
+### Cleanup
+The command `workspace.sh cleanup [<name>]` should cleanup any selected workspaces, consisting of the following steps.
+
+If the workspace name is provided skip prompting the user and execute the final set of steps just on the provided workspace.
+
+For each directory in `~/workspaces/` look at the folder creation time and check each git worktree to see if the remote tracking branch still exists in the origin
+
+Prompt the user which workspaces to clean up. For any workspace directory that is older than 2 months append the label "(old)". For any workspace git worktree(s) where the remote tracking branch no longer exists append the label "(merged)". For any workspace git worktree(s) where there are uncommitted or unpushed changes append the label "(dirty)".
+
+For each workspace the user selects:
+1. For each git worktree go into the worktree directory and run `git worktree delete .`
+2. Delete the tmux session
+3. Delete the workspace directory
