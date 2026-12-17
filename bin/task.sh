@@ -460,6 +460,35 @@ statusFromOutput() {
     printf '%s\n' "$status"
 }
 
+assigneeFromOutput() {
+    local output=$1
+    local assignee=""
+
+    if has jq; then
+        assignee=$(printf '%s\n' "$output" |
+            jq -r '
+                [
+                    .fields.assignee.accountId?,
+                    .fields.assignee.emailAddress?,
+                    .fields.assignee.name?,
+                    .fields.assignee.displayName?,
+                    .assignee.accountId?,
+                    .assignee.emailAddress?,
+                    .assignee.name?,
+                    .assignee.displayName?
+                ] | map(select((type == "string" or type == "number") and . != "")) | first // empty
+            ' 2>/dev/null |
+            head -n 1 || true)
+    fi
+
+    if [ -z "$assignee" ]; then
+        assignee=$(printf '%s\n' "$output" |
+            awk -F': *' 'tolower($1) == "assignee" {print $2; exit}' || true)
+    fi
+
+    printf '%s\n' "$assignee"
+}
+
 normalizeStatus() {
     printf '%s' "$1" |
         trim |
@@ -604,6 +633,75 @@ checkJiraDone() {
 
     echo "JIRA ${key}: expected Done, found ${status:-unknown}" >&2
     return 1
+}
+
+jiraIssueRaw() {
+    local key=$1
+
+    jira issue view "$key" --raw 2>/dev/null
+}
+
+prepareJiraForStart() {
+    local key=$1
+    local me=$2
+    local output
+    local assignee
+    local status
+    local normalized_status
+
+    if ! output=$(jiraIssueRaw "$key"); then
+        echo "JIRA ${key}: query failed" >&2
+        return 1
+    fi
+
+    assignee=$(assigneeFromOutput "$output")
+    if [ -z "$assignee" ] || [ "$(normalizeStatus "$assignee")" = "unassigned" ]; then
+        if ! jira issue assign "$key" "$me" >/dev/null; then
+            echo "JIRA ${key}: failed to assign to ${me}" >&2
+            return 1
+        fi
+        echo "JIRA ${key}: assigned to ${me}"
+    else
+        echo "JIRA ${key}: already assigned"
+    fi
+
+    status=$(statusFromOutput "$output")
+    normalized_status=$(normalizeStatus "$status")
+    case "$normalized_status" in
+        backlog|"selected for development")
+            if ! jira issue move "$key" "In Progress" >/dev/null; then
+                echo "JIRA ${key}: failed to move to In Progress" >&2
+                return 1
+            fi
+            echo "JIRA ${key}: moved to In Progress"
+            ;;
+        *)
+            echo "JIRA ${key}: status ${status:-unknown}; not moved"
+            ;;
+    esac
+}
+
+prepareJirasForStart() {
+    local file=$1
+    local me
+    local failed=0
+    local key
+    local jiras=()
+
+    mapfile -t jiras < <(fileJiras "$file")
+    [ "${#jiras[@]}" -gt 0 ] || return 0
+
+    ensureJiraAuth || return 1
+    if ! me=$(jira me 2>/dev/null); then
+        echo "JIRA: failed to identify current user" >&2
+        return 1
+    fi
+
+    for key in "${jiras[@]}"; do
+        prepareJiraForStart "$key" "$me" || failed=1
+    done
+
+    return "$failed"
 }
 
 checkNvbugClosed() {
@@ -936,6 +1034,10 @@ cmdStart() {
     file=$(getTaskFile "Start which task?" "$name" "$QUEUED_DIR")
     workspace=$(taskTitle "$file")
     today=$(date +%F)
+
+    if ! prepareJirasForStart "$file"; then
+        die "Start blocked because one or more JIRA tickets could not be prepared"
+    fi
 
     updateMetadataField "Started" "$today" "$file"
     updateMetadataField "Workspace" "[${workspace}](~/workspaces/${workspace})" "$file"

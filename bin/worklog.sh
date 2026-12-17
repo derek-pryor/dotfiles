@@ -35,10 +35,14 @@ case "$0" in
 		exit 0
 		;;
 	    edit)
-		today=$(date +%Y%m%d)
+		when="now"
+		if [ "$2" == "yesterday" ] ; then
+		    when="$(case $(date +%u) in 1) echo '3 days ago';; 2|3|4|5|6|7) echo '1 days ago';; esac)"
+		fi
+		today=$(date -d "${when}" +%Y%m%d)
 		fileName="${today}.md"
 		if [[ ! -f ${fileName} ]]; then
-		    echo "# `date '+%A %B %d %Y'`" > ${fileName}
+		    echo "# `date -d \"${when}\" '+%A %B %d %Y'`" > ${fileName}
 		fi
 
 		exec ${EDITOR:-vim} $fileName
